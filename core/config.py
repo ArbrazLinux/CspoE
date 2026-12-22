@@ -69,6 +69,10 @@ def _bool_setting(name: str, default: bool = False) -> bool:
 @dataclass(frozen=True)
 class Settings:
     blockfrost_project_id: str = get_setting("BLOCKFROST_PROJECT_ID")
+    # Optional Blockfrost-compatible transport. Keep the legacy provider as
+    # default until the complete epoch evidence has passed parity checks.
+    chain_base_url: str = get_setting("CSPOE_CHAIN_BASE_URL")
+    chain_project_id: str = get_setting("CSPOE_CHAIN_PROJECT_ID")
     bech32_pool_id: str = get_setting("BECH32_POOL_ID")
     pool_ticker: str = get_setting("POOL_TICKER", "POOL")
     pool_first_epoch: int = _int_setting("POOL_FIRST_EPOCH", 0)

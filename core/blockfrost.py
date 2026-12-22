@@ -204,8 +204,9 @@ class BlockfrostClient:
                  session: Optional[requests.Session]=None,
                  request_budget: Optional[BlockfrostRequestBudget]=None,
                  cache_dir: Optional[Path]=None,
-                 sleep: Optional[Callable[[float], None]]=None):
-        self.project_id = project_id or settings.blockfrost_project_id
+                 sleep: Optional[Callable[[float], None]]=None,
+                 base_url: Optional[str]=None):
+        self.project_id = project_id or settings.chain_project_id or settings.blockfrost_project_id
         self.network = (network or settings.network or 'mainnet').lower()
         self.pool_id = pool_id or settings.bech32_pool_id
         self.base = {
@@ -215,6 +216,11 @@ class BlockfrostClient:
         }.get(self.network)
         if not self.base:
             raise BlockfrostError(f'Réseau Blockfrost non supporté: {self.network}')
+        override = base_url or settings.chain_base_url
+        if override:
+            if not override.startswith('https://') or '?' in override or '#' in override or not override.rstrip('/').endswith('/api/v0'):
+                raise BlockfrostError('CSPOE_CHAIN_BASE_URL doit être une URL HTTPS terminée par /api/v0')
+            self.base = override.rstrip('/')
         self.s = session or requests.Session(); self.timeout=timeout
         self.request_budget=request_budget
         self.cache_dir=Path(cache_dir) if cache_dir is not None else None
@@ -256,7 +262,7 @@ class BlockfrostClient:
 
     def _require_auth(self):
         if not self.project_id:
-            raise BlockfrostError('BLOCKFROST_PROJECT_ID non configuré dans CspoE.conf ou environnement')
+            raise BlockfrostError('CSPOE_CHAIN_PROJECT_ID ou BLOCKFROST_PROJECT_ID non configuré dans CspoE.conf ou environnement')
 
     def get(self,path:str,params:Optional[Dict[str,Any]]=None)->Any:
         self._require_auth(); last=None
@@ -291,9 +297,11 @@ class BlockfrostClient:
                 if r.status_code==429:
                     try: delay=max(1.0,float(r.headers.get("Retry-After",2**i)))
                     except (TypeError,ValueError): delay=float(2**i)
-                    if i<3:
-                        self._sleep(min(delay,60.0)); continue
-                    resume=(datetime.now(timezone.utc)+timedelta(seconds=min(delay,60.0))).isoformat()
+                    # Demeter can use HTTP 429 for a daily window too. Never
+                    # turn a day-long Retry-After into a one-minute retry loop.
+                    if i<3 and delay<=60.0:
+                        self._sleep(delay); continue
+                    resume=(datetime.now(timezone.utc)+timedelta(seconds=delay)).isoformat()
                     if self.request_budget is not None:
                         self.request_budget.mark_pause("provider_rate_limit",resume_after=resume,status_code=429)
                     raise BlockfrostPauseRequired(
