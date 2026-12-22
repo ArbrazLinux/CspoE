@@ -107,6 +107,15 @@ def main() -> int:
         assert rate_session.calls == 2 and sleeps == [1.0]
         assert rate_budget.snapshot()["requests_today"] == 2
 
+        daily_session = Session([Response(429, headers={"Retry-After": "3600"})])
+        daily_sleeps = []
+        try:
+            client(daily_session, None, daily_sleeps).get("/daily-rate")
+            raise AssertionError("long Retry-After pause expected")
+        except BlockfrostPauseRequired as exc:
+            assert exc.reason == "provider_rate_limit" and exc.resume_after
+        assert daily_session.calls == 1 and daily_sleeps == []
+
     print(json.dumps({
         "ok": True,
         "test": "blockfrost-durable-request-budget-v1",
@@ -116,6 +125,7 @@ def main() -> int:
             "daily counter resets at midnight UTC",
             "HTTP 402 stops without retry",
             "HTTP 429 respects Retry-After before a bounded retry",
+            "hour-long HTTP 429 pauses without a premature retry",
         ],
         "network_requests_executed": False,
     }, indent=2))
